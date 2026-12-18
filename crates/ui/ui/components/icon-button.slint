@@ -3,6 +3,7 @@ import { Icon } from "icon.slint";
 
 // A round button showing one glyph: borderless, or with `primary` filled with the accent
 // colour. A `toggle` is quiet while off and lit, with a dot under its glyph, while `on`.
+// A `badged` one has a dot at its glyph's top right corner.
 export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
@@ -13,6 +14,7 @@ export component IconButton inherits Rectangle {
     in property <bool> primary;
     in property <bool> toggle;
     in property <bool> on;
+    in property <bool> badged;
     in property <color> tint: root.primary ? Theme.on-accent : root.toggle && !root.on ? Theme.text-secondary : Theme.text;
     callback clicked();
 
@@ -45,6 +47,15 @@ export component IconButton inherits Rectangle {
         height: Theme.toggle-dot;
         border-radius: Theme.toggle-dot / 2;
         background: root.tint;
+    }
+
+    if root.badged: Rectangle {
+        x: (root.width + root.icon-size) / 2 - Theme.badge-dot / 2;
+        y: (root.height - root.icon-size) / 2 - Theme.badge-dot / 2;
+        width: Theme.badge-dot;
+        height: Theme.badge-dot;
+        border-radius: Theme.badge-dot / 2;
+        background: Theme.accent;
     }
 
     touch := TouchArea {

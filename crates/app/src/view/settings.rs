@@ -11,6 +11,8 @@ use crate::controller;
 /// Where updating Hush stands.
 #[derive(Debug)]
 pub(crate) enum Update {
+    /// Nothing to say: no check the user asked for has run.
+    Idle,
     Checking,
     /// This Hush is the newest release.
     Latest,
@@ -77,6 +79,7 @@ impl View {
         self.update(move |window| {
             let view = window.global::<SettingsView>();
             let state = match update {
+                Update::Idle => UpdateState::Idle,
                 Update::Checking => UpdateState::Checking,
                 Update::Latest => UpdateState::Latest,
                 Update::Downloading(version) => {

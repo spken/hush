@@ -44,12 +44,15 @@ use self::{
     queue::{Panel, QUEUE_SETTLE},
     remote::{Remote, volume_to_percent},
     search::Search,
+    settings::Updater,
 };
 use crate::view::{Loading, View};
 
 /// How often the Controller checks whether the daily library sync is due. The check reads
 /// the wall clock, so a sync missed while the computer slept runs soon after it wakes.
 const SYNC_CHECK: Duration = Duration::from_mins(10);
+/// How often Hush looks for a newer release on its own, starting when it starts.
+const UPDATE_CHECK: Duration = Duration::from_hours(6);
 /// The size of the canvas's blurred copy of the cover; Slint stretches it over the window.
 const BACKDROP_PX: u32 = 384;
 
@@ -161,12 +164,12 @@ struct Controller {
     device_id: Option<Box<str>>,
     diagnostics: Diagnostics,
     http: reqwest::Client,
-    /// Whether Hush starts again once it stops, to run an installed update.
-    restart: bool,
+    updater: Updater,
 }
 
 /// Runs the Controller until every `Handle` is dropped, then says whether Hush should start
 /// again; `own` lets the media overlay send commands without keeping it alive.
+#[allow(clippy::too_many_lines)]
 async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Command>) -> bool {
     let Deps {
         cache_dir,
@@ -216,7 +219,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
         device_id: None,
         diagnostics: Diagnostics::default(),
         http: http.clone(),
-        restart: false,
+        updater: Updater::default(),
     };
     controller.view.playback(&controller.playback);
     controller.read_client_id().await;
@@ -237,6 +240,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
     let mut started = false;
     let mut player = None;
     let mut sync_check = time::interval(SYNC_CHECK);
+    let mut update_check = time::interval(UPDATE_CHECK);
     loop {
         tokio::select! {
             (library, device) = &mut start, if !started => {
@@ -261,10 +265,12 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
                 }
             }
             joined = joined(&mut controller.signing_in) => controller.signed_in(joined).await,
+            joined = joined(&mut controller.updater.task) => controller.update_done(joined),
             Some(event) = service_events.recv() => controller.event(event).await,
             () = time::sleep_until(controller.remote.poll_at.unwrap_or_else(time::Instant::now)),
                 if controller.remote.poll_at.is_some() => controller.poll(),
             _ = sync_check.tick() => controller.sync(false),
+            _ = update_check.tick() => controller.update(false),
         }
     }
     controller.stop().await
@@ -352,7 +358,7 @@ impl Controller {
         {
             tracing::warn!(%error, "the Spotify Connect device did not shut down cleanly");
         }
-        self.restart
+        self.updater.restart
     }
 
     /// Reads the saved Client ID and shows it.
@@ -561,7 +567,7 @@ impl Controller {
                     self.load_picture(key);
                 }
             }
-            Command::Update => self.update(),
+            Command::Update => self.update(true),
             Command::Restart => self.restart(),
         }
     }
