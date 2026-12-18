@@ -28,8 +28,10 @@ To work on the code, read [AGENTS.md](AGENTS.md).
    If Windows SmartScreen warns you about an unknown publisher, choose **More info** →
    **Run anyway**.
 
-Hush updates itself: **Settings → About** checks for a newer release, downloads it and
-restarts.
+Hush updates itself. When it starts, and every six hours while it runs, it looks for a
+newer release and downloads it. A dot on **Settings** then says it is ready:
+**Settings → About → Restart** starts the new version. **Check for Updates** there looks
+right away.
 
 ---
 
