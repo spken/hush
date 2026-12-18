@@ -113,6 +113,10 @@ struct Controller {
     active: bool,
     /// Set once the Web API is signed in.
     library: Option<Library>,
+    /// The Client ID in Settings, as last saved.
+    client_id: Box<str>,
+    /// Signs in to the Web API with a Client ID entered in Settings.
+    signing_in: Option<JoinHandle<Option<Library>>>,
     catalog: Catalog,
     /// Catalog lookups that are running or failed, by list.
     fetches: HashMap<List, Loading>,
@@ -181,6 +185,8 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
         device: None,
         active: false,
         library: None,
+        client_id: Box::default(),
+        signing_in: None,
         catalog: Catalog::Starting,
         fetches: HashMap::new(),
         syncing: None,
@@ -208,7 +214,8 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
         restart: false,
     };
     controller.view.playback(&controller.playback);
-    let client_id = controller.client_id().await;
+    controller.read_client_id().await;
+    let client_id = controller.client_id.clone();
     controller.show_library().await;
     controller.show_search();
     if let Ok(Some(controls)) = media.await {
@@ -217,7 +224,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
 
     // The two browser logins share a callback port, so they must not overlap.
     let start = async {
-        let library = web_api(client_id.as_deref(), http.clone(), store, events).await;
+        let library = web_api(client_id.clone(), http.clone(), store, events).await;
         let device = Device::start(cache_dir, auth::session_token(&http), &playback, None).await;
         (library, device)
     };
@@ -229,7 +236,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
         tokio::select! {
             (library, device) = &mut start, if !started => {
                 started = true;
-                player = controller.started(library, device).await;
+                player = controller.started(library, device, &client_id).await;
             }
             command = commands.recv() => {
                 let Some(command) = command else { break };
@@ -248,6 +255,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
                     player = Some(events);
                 }
             }
+            joined = joined(&mut controller.signing_in) => controller.signed_in(joined).await,
             Some(event) = service_events.recv() => controller.event(event).await,
             () = time::sleep_until(controller.remote.poll_at.unwrap_or_else(time::Instant::now)),
                 if controller.remote.poll_at.is_some() => controller.poll(),
@@ -257,7 +265,12 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
     controller.stop().await
 }
 
-/// The outcome of the reconnect running, if one is.
+/// Whether `client_id` has the form of a Spotify Client ID: 32 hex digits.
+fn is_client_id(client_id: &str) -> bool {
+    client_id.len() == 32 && client_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// The outcome of the task running, if one is.
 async fn joined<T>(task: &mut Option<JoinHandle<T>>) -> Result<T, tokio::task::JoinError> {
     match task {
         Some(task) => task.await,
@@ -273,19 +286,19 @@ async fn next(player: &mut Option<Events>) -> Option<Event> {
     }
 }
 
-/// Signs in to the Web API and starts its gateway; `None`, after logging why, when the
-/// Web API is not configured or the sign-in or profile read fails.
+/// Signs in to the Web API and starts its gateway; `None`, after logging why, when no
+/// Client ID is set or the sign-in or profile read fails.
 async fn web_api(
-    client_id: Option<&str>,
+    client_id: Box<str>,
     http: reqwest::Client,
     store: Store,
     events: mpsc::Sender<Event>,
 ) -> Option<Library> {
-    let Some(client_id) = client_id else {
+    if client_id.is_empty() {
         tracing::warn!("no Client ID is set in Settings; the Web API is off");
         return None;
-    };
-    let tokens = match TokenProvider::new(client_id, http.clone()).await {
+    }
+    let tokens = match TokenProvider::new(&client_id, http.clone()).await {
         Ok(tokens) => tokens,
         Err(error) => {
             tracing::error!(%error, "could not sign in to the Web API");
@@ -337,23 +350,25 @@ impl Controller {
         self.restart
     }
 
-    /// Shows the saved Client ID and returns it, or `None` when none is set.
-    async fn client_id(&self) -> Option<Box<str>> {
-        let client_id = self.store.client_id().await.unwrap_or_else(|error| {
-            tracing::warn!(%error, "Client ID not read; the Web API is off");
-            None
-        });
-        self.view
-            .client_id(client_id.as_deref().unwrap_or_default());
-        client_id.filter(|id| !id.is_empty())
+    /// Reads the saved Client ID and shows it.
+    async fn read_client_id(&mut self) {
+        self.client_id = (self.store.client_id().await)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "Client ID not read; the Web API is off");
+                None
+            })
+            .unwrap_or_default();
+        self.view.client_id(&self.client_id);
     }
 
     /// Takes in the Web API and the device once they have started, starts the catalog on
-    /// what is available, and returns the device's events.
+    /// what is available, and returns the device's events. `client_id` is the one the
+    /// Web API started with.
     async fn started(
         &mut self,
         library: Option<Library>,
         device: Result<(Device, Events), playback::Error>,
+        client_id: &str,
     ) -> Option<Events> {
         let events = match device {
             Ok((device, events)) => {
@@ -374,20 +389,78 @@ impl Controller {
         if !self.spclient {
             tracing::info!("HUSH_CATALOG is web-api; spclient is off for the catalog");
         }
+        self.show_diagnostics();
         // After the device, so the sync can read playlist times from its session.
         if let Some(library) = library {
-            self.view.web_api(library.gateway.metrics());
-            self.library = Some(library);
+            self.use_library(library).await;
+        } else {
+            self.services_changed().await;
+            // A Client ID entered while Hush started.
+            if *self.client_id != *client_id {
+                self.sign_in();
+            }
         }
+        events
+    }
+
+    /// Saves the Client ID and, once Hush has started, signs in to the Web API with it.
+    async fn set_client_id(&mut self, client_id: &str) -> Result<(), store::Error> {
+        let client_id = client_id.trim();
+        if client_id == &*self.client_id {
+            return Ok(());
+        }
+        self.store.save_client_id(client_id).await?;
+        self.client_id = client_id.into();
+        // Until then the device's browser login may run, and the two share a callback port.
+        if !matches!(self.catalog, Catalog::Starting) {
+            self.sign_in();
+        }
+        Ok(())
+    }
+
+    /// Signs in to the Web API in the background, in place of a sign-in still running, once
+    /// the Client ID is a whole one.
+    fn sign_in(&mut self) {
+        if let Some(signing_in) = self.signing_in.take() {
+            signing_in.abort();
+        }
+        if !is_client_id(&self.client_id) {
+            return;
+        }
+        self.signing_in = Some(tokio::spawn(web_api(
+            self.client_id.clone(),
+            self.http.clone(),
+            self.store.clone(),
+            self.events.clone(),
+        )));
+    }
+
+    /// Takes in a finished sign-in from Settings.
+    async fn signed_in(&mut self, joined: Result<Option<Library>, tokio::task::JoinError>) {
+        self.signing_in = None;
+        match joined {
+            Ok(Some(library)) => self.use_library(library).await,
+            Ok(None) => {}
+            Err(error) => tracing::error!(%error, "the Web API sign-in stopped"),
+        }
+    }
+
+    /// Turns on what needs the Web API, through `library`.
+    async fn use_library(&mut self, library: Library) {
+        self.view.web_api(library.gateway.metrics());
+        self.library = Some(library);
+        self.services_changed().await;
+    }
+
+    /// Starts the catalog on the services running now and shows what they bring.
+    async fn services_changed(&mut self) {
         self.sync(false);
         self.start_catalog();
         report(self.show_open().await);
         self.fetch_open();
         self.show_route().await;
-        self.show_diagnostics();
         // Another device may be playing already.
         self.poll_in(Duration::ZERO);
-        events
     }
 
     async fn command(&mut self, command: Command) {
@@ -472,9 +545,7 @@ impl Controller {
             Command::SearchMore(entity) => self.search_more(entity),
             Command::PlayFound(start) => report(self.play_found(start).await),
             Command::SetPlayback(playback) => report(self.set_playback(playback).await),
-            Command::SetClientId(client_id) => {
-                report(self.store.save_client_id(client_id.trim()).await);
-            }
+            Command::SetClientId(client_id) => report(self.set_client_id(&client_id).await),
             Command::LoadPictures(keys) => {
                 for key in keys {
                     self.load_picture(key);
