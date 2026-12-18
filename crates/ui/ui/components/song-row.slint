@@ -186,10 +186,9 @@ export component SongRow inherits Rectangle {
 
             if menu.pickable: MenuItem {
                 text: "Add to Playlist…";
-                clicked => {
-                    menu.close();
-                    picker.show();
-                }
+                // Showing the picker closes the menu. Nothing may follow `menu.close()` in
+                // the menu's own handlers: it ends the menu, and with it the handler.
+                clicked => { picker.show(); }
             }
 
             if menu.removable: MenuItem {
