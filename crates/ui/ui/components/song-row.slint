@@ -21,6 +21,9 @@ export component SongRow inherits Rectangle {
     // The list the menu offers to remove it from: 0 for Liked Songs, a playlist's key, or
     // -1 for none.
     in property <int> list-key: -1;
+    // Whether the lists the menu offers already hold the track, as far as the Controller
+    // has said.
+    property <bool> held: Library.holding-track == root.track.key;
     callback play();
     callback open-artist(int);
 
@@ -35,6 +38,7 @@ export component SongRow inherits Rectangle {
         if (root.playable && event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
             root.menu-x = x - root.absolute-position.x;
             root.menu-y = y - root.absolute-position.y;
+            Library.track-menu(root.track.key);
             menu.show();
         }
     }
@@ -177,9 +181,14 @@ export component SongRow inherits Rectangle {
             }
 
             if menu.likable: MenuItem {
-                text: "Add to Liked Songs";
+                property <bool> liked: root.held && Library.holding-liked;
+
+                text: self.liked ? "In Liked Songs" : "Add to Liked Songs";
+                current: self.liked;
                 clicked => {
-                    Library.edit(0, root.track.key, true);
+                    if (!self.liked) {
+                        Library.edit(0, root.track.key, true);
+                    }
                     menu.close();
                 }
             }
@@ -229,12 +238,17 @@ export component SongRow inherits Rectangle {
             ListView {
                 height: picker.list-height;
 
-                for playlist in Library.editable: ListEntry {
+                for playlist[index] in Library.editable: ListEntry {
+                    property <bool> added: root.held && Library.holding[index];
+
                     title: playlist.name;
-                    detail: playlist.detail;
+                    detail: self.added ? "Already added" : playlist.detail;
                     art: playlist.art;
+                    checked: self.added;
                     clicked => {
-                        Library.edit(playlist.key, root.track.key, true);
+                        if (!self.added) {
+                            Library.edit(playlist.key, root.track.key, true);
+                        }
                         picker.close();
                     }
                 }

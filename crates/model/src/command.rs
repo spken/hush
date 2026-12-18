@@ -37,9 +37,11 @@ pub enum Command {
     SortTracks(TrackOrder),
     /// Pin the playlist with this key to the top of the library, or with `false` unpin it.
     PinPlaylist { key: u32, pinned: bool },
-    /// Add the track with key `track` to Liked Songs or a playlist, or with `false` remove
-    /// every occurrence of it from there.
+    /// Add the track with key `track` to Liked Songs or a playlist, unless it holds the
+    /// track already, or with `false` remove every occurrence of it from there.
     EditList { list: List, track: u32, add: bool },
+    /// The menu of the track with this key opened: show which lists already hold it.
+    TrackMenu(u32),
     /// Rows came into view without their text; load it for these keys.
     RowsVisible { entity: Entity, keys: Vec<u32> },
     /// Sync the library with Spotify now.

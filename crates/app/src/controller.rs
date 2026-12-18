@@ -548,6 +548,7 @@ impl Controller {
             Command::EditList { list, track, add } => {
                 report(self.edit_list(list, track, add).await);
             }
+            Command::TrackMenu(track) => self.track_menu(track),
             Command::RowsVisible { entity, keys } => self.rows(entity, keys),
             Command::SyncLibrary => self.sync(true),
             Command::Search { query, now } => self.search(&query, now).await,

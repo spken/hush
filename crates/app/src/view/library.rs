@@ -59,6 +59,17 @@ impl View {
         });
     }
 
+    /// Marks, for the menu of the track with key `track`, whether Liked Songs holds it and
+    /// which of the playlists songs can be added to do, in their order.
+    pub(crate) fn holding(&self, track: u32, liked: bool, playlists: Vec<bool>) {
+        self.update(move |window| {
+            let library = window.global::<Library>();
+            library.set_holding_track(int(track));
+            library.set_holding_liked(liked);
+            library.set_holding(ModelRc::new(VecModel::from(playlists)));
+        });
+    }
+
     /// Shows the playlists played last, most recent first.
     pub(crate) fn recent(&self, keys: Vec<u32>) {
         self.update(move |window| {
@@ -309,6 +320,12 @@ pub(super) fn bind(window: &MainWindow, controller: &controller::Handle) {
     library.on_pin(move |key, pinned| {
         if let Ok(key) = u32::try_from(key) {
             pin.send(Command::PinPlaylist { key, pinned });
+        }
+    });
+    let menu = controller.clone();
+    library.on_track_menu(move |track| {
+        if let Ok(track) = u32::try_from(track) {
+            menu.send(Command::TrackMenu(track));
         }
     });
     let edit = controller.clone();

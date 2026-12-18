@@ -63,6 +63,11 @@ export global Library {
     in property <int> open-key;
     // Whether the user may remove songs from the open list.
     in property <bool> open-editable;
+    // The track whose menu opened last, whether Liked Songs holds it, and whether each of
+    // `editable` does, by index.
+    in property <int> holding-track;
+    in property <bool> holding-liked;
+    in property <[bool]> holding;
     in property <string> open-title;
     in property <string> open-detail;
     // The open playlist's picture, or "".
@@ -84,6 +89,8 @@ export global Library {
     // Adds the track with the second key to the list with the first, 0 for Liked Songs,
     // or with `false` removes it.
     callback edit(int, int, bool);
+    // The menu of the track with this key opened; fills in `holding`.
+    callback track-menu(int);
     // Plays the list with this key from the track with this key, or 0 for its top.
     callback play(int, int);
     callback sync();

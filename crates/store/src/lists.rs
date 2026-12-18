@@ -144,6 +144,19 @@ impl Store {
         .await
     }
 
+    /// Whether each of `lists` holds the track with key `track`, in the order of `lists`.
+    pub async fn holds(&self, track: u32, lists: Vec<List>) -> Result<Vec<bool>, Error> {
+        self.call(move |conn| {
+            let mut holds = conn.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM list_item WHERE list_id = ?1 AND entity_key = ?2)",
+            )?;
+            (lists.into_iter())
+                .map(|list| holds.query_row((list_id(list), track), |row| row.get(0)))
+                .collect()
+        })
+        .await
+    }
+
     /// Records an edit the user made in Spotify: `track` added to the end of `list`, or
     /// with `false` every occurrence of it taken out. For a playlist, `snapshot` is its
     /// version after the edit; its stored tracks stay current if they were.

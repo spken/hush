@@ -5,11 +5,30 @@ use catalog::Library;
 use model::{Entity, Event, List, SpotifyId};
 use tokio_util::sync::CancellationToken;
 
-use super::Controller;
+use super::{Controller, library::report};
 
 impl Controller {
-    /// Adds the track with key `track` to `list`, Liked Songs or a playlist, or with
-    /// `false` removes every occurrence of it.
+    /// Shows whether Liked Songs and each playlist the user may change hold the track with
+    /// key `track`, for its menu.
+    pub(super) fn track_menu(&self, track: u32) {
+        let Some(editable) = self.editable.clone() else {
+            return;
+        };
+        let store = self.store.clone();
+        let view = self.view.clone();
+        tokio::spawn(async move {
+            let lists = std::iter::once(List::LikedSongs)
+                .chain(editable.into_iter().map(List::Playlist))
+                .collect();
+            report(store.holds(track, lists).await.map(|mut holds| {
+                let liked = !holds.is_empty() && holds.remove(0);
+                view.holding(track, liked, holds);
+            }));
+        });
+    }
+
+    /// Adds the track with key `track` to `list`, Liked Songs or a playlist, unless the
+    /// list holds it already, or with `false` removes every occurrence of it.
     pub(super) async fn edit_list(
         &self,
         list: List,
@@ -20,6 +39,10 @@ impl Controller {
             tracing::info!("changing a list needs the Web API");
             return Ok(());
         };
+        if add && self.store.holds(track, vec![list]).await?.contains(&true) {
+            tracing::info!(?list, track, "the list holds the track already");
+            return Ok(());
+        }
         let Some(track_id) = self.store.id(Entity::Track, track).await? else {
             tracing::warn!(track, "no such track to add or remove");
             return Ok(());
