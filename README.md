@@ -85,8 +85,7 @@ Hush then appears as **Hush** in the device list of every Spotify app on your ac
 ### b. Library sign-in (after adding your Client ID)
 
 1. In Hush, open **Settings → Spotify → Client ID** and paste the Client ID from step 2.
-2. Quit Hush and start it again. The Client ID takes effect on the next start.
-3. Your browser opens again, this time showing **your** app's name and the permissions
+2. Your browser opens again, this time showing **your** app's name and the permissions
    Hush asks for (below). Approve it.
 
 Hush then loads your Liked Songs, saved albums and playlists, and turns on search and
@@ -95,7 +94,11 @@ in the background. After that Hush syncs on its own, or when you click **Sync No
 the Library page.
 
 After this, Hush starts without opening the browser. It signs in again only if Spotify
-revokes its access.
+revokes its access, or once after an update that needs a new permission.
+
+To add a song to Liked Songs or a playlist, right-click it and choose **Add to Liked
+Songs** or **Add to Playlist…**. To take it out again, right-click it in that list on the
+Library page and choose **Remove**. Hush can change playlists you own or collaborate on.
 
 ### Permissions Hush asks for
 
@@ -104,7 +107,7 @@ revokes its access.
 | `streaming` | Play music (playback sign-in) |
 | `user-library-read`, `user-library-modify` | Read and change your Liked Songs and saved albums |
 | `playlist-read-private`, `playlist-read-collaborative` | Read your playlists |
-| `playlist-modify-private` | Change your private playlists |
+| `playlist-modify-private`, `playlist-modify-public` | Add songs to and remove them from your playlists |
 | `user-read-playback-state`, `user-modify-playback-state` | See and control your other devices |
 | `user-read-recently-played`, `user-top-read` | Read what you played recently and your top artists and tracks |
 
@@ -159,7 +162,7 @@ The next start signs in from scratch.
 | Spotify shows **INVALID_CLIENT: Invalid redirect URI** | The redirect URI in your dashboard app does not match. Set it to exactly `http://127.0.0.1:8898/callback` and save. |
 | Spotify says the user is **not registered** for the app, or sign-in fails with 403 | The account you signed in with is not the app's owner and is not under **User Management**. Add it (step 2). |
 | The browser never comes back to Hush | Another program is using port 8898, or a firewall blocks local connections. Close the other program and start Hush again. |
-| Library and search stay empty | No Client ID is set, or Hush has not restarted since you set it. Check **Settings → Client ID** and restart. |
+| Library and search stay empty | No Client ID is set, or the browser sign-in after setting it was not approved. Check **Settings → Client ID**, then restart Hush to sign in again. |
 | *"Spotify's request limit was reached; showing saved data for now."* | Your developer account used up its Web API quota. Hush keeps working from saved data and recovers on its own, usually within an hour. The quota is shared by every app on your developer account, so do not run other developer apps on it. |
 | *"Can't reach Spotify. Reconnecting; what's saved stays available."* | The playback connection dropped. Hush reconnects by itself; saved pages stay browsable meanwhile. |
 | Nothing plays, or playback sign-in fails | The account is not Premium. |
