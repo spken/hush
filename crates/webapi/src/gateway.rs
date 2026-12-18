@@ -81,30 +81,34 @@ impl ApiGateway {
         cancel: CancellationToken,
     ) -> Result<T, Error> {
         let body = kit::call(&self.tx, cancel, |req| Msg::Get(req, path.into(), lane)).await?;
-        // An empty answer, such as 204 No Content, reads as JSON `null`.
-        Ok(serde_json::from_slice(if body.is_empty() {
-            b"null"
-        } else {
-            &body
-        })?)
+        decode(&body)
     }
 
-    /// Sends a request that changes something, with an optional JSON body. It is never
-    /// cached or merged with another.
-    pub async fn send(
+    /// Sends a request that changes something, with an optional JSON body, and decodes the
+    /// JSON answer. It is never cached or merged with another.
+    pub async fn send<T: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         body: Option<Box<str>>,
         lane: Lane,
         cancel: CancellationToken,
-    ) -> Result<(), Error> {
-        kit::call(&self.tx, cancel, |req| {
+    ) -> Result<T, Error> {
+        let body = kit::call(&self.tx, cancel, |req| {
             Msg::Send(req, path.into(), method, body, lane)
         })
-        .await
-        .map(drop)
+        .await?;
+        decode(&body)
     }
+}
+
+/// Decodes a JSON answer; an empty one, such as 204 No Content, reads as `null`.
+fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
+    Ok(serde_json::from_slice(if body.is_empty() {
+        b"null"
+    } else {
+        body
+    })?)
 }
 
 /// Work the actor spawned, coming back to it.

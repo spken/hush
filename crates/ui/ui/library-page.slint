@@ -170,6 +170,7 @@ export component LibraryPage inherits VerticalLayout {
                     vertical-stretch: 1;
                     for track in Library.tracks: SongRow {
                         track: track;
+                        list-key: Library.open-editable ? Library.open-key : -1;
                         play => { Library.play(Library.open-key, track.key); }
                         open-artist(key) => { Nav.open-artist(key); }
                     }

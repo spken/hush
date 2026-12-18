@@ -2,6 +2,7 @@
 //! library and catalog calls, and playback and service events into view updates.
 
 mod diagnostics;
+mod edit;
 mod library;
 mod media;
 mod pages;
@@ -122,6 +123,9 @@ struct Controller {
     fetches: HashMap<List, Loading>,
     /// Cancels the library sync while one runs.
     syncing: Option<CancellationToken>,
+    /// The keys of the playlists the user may change, in library order; `None` while the
+    /// Web API is off.
+    editable: Option<Vec<u32>>,
     /// The list the library page shows.
     open: List,
     /// How the library page orders playlists and songs, as saved.
@@ -190,6 +194,7 @@ async fn run(deps: Deps, mut commands: Receiver<Command>, own: WeakSender<Comman
         catalog: Catalog::Starting,
         fetches: HashMap::new(),
         syncing: None,
+        editable: None,
         open: List::LikedSongs,
         sorting: Sorting::default(),
         route: Route::NowPlaying,
@@ -456,6 +461,7 @@ impl Controller {
     async fn services_changed(&mut self) {
         self.sync(false);
         self.start_catalog();
+        report(self.show_playlists().await);
         report(self.show_open().await);
         self.fetch_open();
         self.show_route().await;
@@ -539,6 +545,9 @@ impl Controller {
             Command::SortPlaylists(order) => report(self.sort_playlists(order).await),
             Command::SortTracks(order) => report(self.sort_tracks(order).await),
             Command::PinPlaylist { key, pinned } => report(self.pin(key, pinned).await),
+            Command::EditList { list, track, add } => {
+                report(self.edit_list(list, track, add).await);
+            }
             Command::RowsVisible { entity, keys } => self.rows(entity, keys),
             Command::SyncLibrary => self.sync(true),
             Command::Search { query, now } => self.search(&query, now).await,

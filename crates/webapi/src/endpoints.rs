@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use model::{
     Entity, SpotifyId,
-    web::{Devices, History, Player, Profile, Queue, Search},
+    web::{Devices, History, Player, Profile, Queue, Search, Snapshot},
 };
-use serde::Serialize;
+use serde::{Serialize, de::IgnoredAny};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ApiGateway, Error, Lane, Method};
@@ -105,11 +105,8 @@ impl ApiGateway {
         id: SpotifyId,
         cancel: CancellationToken,
     ) -> Result<(), Error> {
-        let path = format!(
-            "/me/player/queue?uri={}",
-            encode(&format!("spotify:track:{id}"))
-        );
-        self.send(Method::Post, &path, None, Lane::P0, cancel).await
+        let path = format!("/me/player/queue?uri={}", encode(&track_uri(id)));
+        self.write(Method::Post, &path, None, cancel).await
     }
 
     /// Moves playback to the device with ID `device`, playing there when `play` is set and
@@ -124,14 +121,8 @@ impl ApiGateway {
             device_ids: [device],
             play,
         })?;
-        self.send(
-            Method::Put,
-            "/me/player",
-            Some(body.into()),
-            Lane::P0,
-            cancel,
-        )
-        .await
+        self.write(Method::Put, "/me/player", Some(body.into()), cancel)
+            .await
     }
 
     /// Controls the active device.
@@ -153,8 +144,84 @@ impl ApiGateway {
                 (Method::Put, format!("/me/player/shuffle?state={shuffle}"))
             }
         };
-        self.send(method, &path, None, Lane::P0, cancel).await
+        self.write(method, &path, None, cancel).await
     }
+
+    /// Sends a write the user asked for, whose answer is not needed.
+    async fn write(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Box<str>>,
+        cancel: CancellationToken,
+    ) -> Result<(), Error> {
+        self.send::<IgnoredAny>(method, path, body, Lane::P0, cancel)
+            .await
+            .map(drop)
+    }
+}
+
+/// The body that adds tracks to a playlist.
+#[derive(Serialize)]
+struct Additions<'a> {
+    uris: [&'a str; 1],
+}
+
+/// The body that removes tracks from a playlist.
+#[derive(Serialize)]
+struct Removals<'a> {
+    items: [Uri<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct Uri<'a> {
+    uri: &'a str,
+}
+
+impl ApiGateway {
+    /// Adds the track with ID `track` to the end of the playlist with ID `playlist`, or
+    /// with `false` removes every occurrence of it, and returns the playlist's new
+    /// snapshot.
+    pub async fn edit_playlist(
+        &self,
+        playlist: SpotifyId,
+        track: SpotifyId,
+        add: bool,
+        cancel: CancellationToken,
+    ) -> Result<Option<Box<str>>, Error> {
+        let uri = track_uri(track);
+        let (method, body) = if add {
+            (
+                Method::Post,
+                serde_json::to_string(&Additions { uris: [&uri] })?,
+            )
+        } else {
+            let items = [Uri { uri: &uri }];
+            (Method::Delete, serde_json::to_string(&Removals { items })?)
+        };
+        let path = format!("/playlists/{playlist}/items");
+        let snapshot: Option<Snapshot> = self
+            .send(method, &path, Some(body.into()), Lane::P0, cancel)
+            .await?;
+        Ok(snapshot.and_then(|snapshot| snapshot.snapshot_id))
+    }
+
+    /// Saves the track with ID `track` to Liked Songs, or with `false` removes it.
+    pub async fn like(
+        &self,
+        track: SpotifyId,
+        liked: bool,
+        cancel: CancellationToken,
+    ) -> Result<(), Error> {
+        let method = if liked { Method::Put } else { Method::Delete };
+        let path = format!("/me/library?uris={}", encode(&track_uri(track)));
+        self.write(method, &path, None, cancel).await
+    }
+}
+
+/// The URI of the track with ID `id`.
+fn track_uri(id: SpotifyId) -> String {
+    format!("spotify:track:{id}")
 }
 
 /// `text` percent-encoded for a URL query.

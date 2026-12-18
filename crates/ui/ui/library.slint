@@ -54,8 +54,15 @@ export global Library {
     // The playlists played last, most recent first.
     in property <[PlaylistRow]> recent;
     in property <string> liked-detail;
+    // Whether songs can be added to and removed from Liked Songs and playlists, which
+    // needs the Web API.
+    in property <bool> can-edit;
+    // The playlists the user may add songs to, in the order of `playlists`.
+    in property <[PlaylistRow]> editable;
     // What the library page shows: 0 for Liked Songs, else the key of a playlist.
     in property <int> open-key;
+    // Whether the user may remove songs from the open list.
+    in property <bool> open-editable;
     in property <string> open-title;
     in property <string> open-detail;
     // The open playlist's picture, or "".
@@ -74,6 +81,9 @@ export global Library {
     callback sort-tracks(int);
     // Pins the playlist with this key, or with `false` unpins it.
     callback pin(int, bool);
+    // Adds the track with the second key to the list with the first, 0 for Liked Songs,
+    // or with `false` removes it.
+    callback edit(int, int, bool);
     // Plays the list with this key from the track with this key, or 0 for its top.
     callback play(int, int);
     callback sync();

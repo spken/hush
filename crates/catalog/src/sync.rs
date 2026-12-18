@@ -38,13 +38,17 @@ pub async fn sync(library: &Library, force: bool, cancel: &CancellationToken) ->
     }
     let sync = Sync { library, cancel };
     sync.emit(Event::Syncing { done: 0, total: 0 }).await;
-    sync.saved::<Added<web::Track>>(List::LikedSongs, "/me/tracks", &Store::save_tracks)
-        .await?;
+    sync.liked().await?;
     sync.saved::<Added<web::Album>>(List::SavedAlbums, "/me/albums", &Store::save_albums)
         .await?;
     sync.playlists().await?;
     tracing::info!("library synced");
     Ok(())
+}
+
+/// Brings Liked Songs up to date with Spotify, which for songs just liked costs one request.
+pub async fn sync_liked(library: &Library, cancel: &CancellationToken) -> Result<(), Error> {
+    Sync { library, cancel }.liked().await
 }
 
 /// Records when the stored playlists last changed, from `session`'s spclient, which costs
@@ -111,6 +115,11 @@ struct Sync<'a> {
 }
 
 impl Sync<'_> {
+    async fn liked(&self) -> Result<(), Error> {
+        self.saved::<Added<web::Track>>(List::LikedSongs, "/me/tracks", &Store::save_tracks)
+            .await
+    }
+
     /// Syncs a newest-first list: reads it until an entry already stored and puts what is
     /// new on top. When the stored length then differs from Spotify's, something was
     /// removed, and the whole list is read again.

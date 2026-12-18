@@ -144,6 +144,45 @@ impl Store {
         .await
     }
 
+    /// Records an edit the user made in Spotify: `track` added to the end of `list`, or
+    /// with `false` every occurrence of it taken out. For a playlist, `snapshot` is its
+    /// version after the edit; its stored tracks stay current if they were.
+    pub async fn edit_list(
+        &self,
+        list: List,
+        track: u32,
+        add: bool,
+        snapshot: Option<Box<str>>,
+    ) -> Result<(), Error> {
+        self.call(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            let changed = if add {
+                tx.prepare_cached(
+                    "INSERT INTO list_item (list_id, pos, entity_key, added_at)                      SELECT ?1, coalesce(max(pos) + 1, 0), ?2,                      strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM list_item WHERE list_id = ?1",
+                )?
+                .execute((list_id(list), track))?;
+                1
+            } else {
+                let removed = tx
+                    .prepare_cached("DELETE FROM list_item WHERE list_id = ?1 AND entity_key = ?2")?
+                    .execute((list_id(list), track))?;
+                -i64::try_from(removed).unwrap_or(i64::MAX)
+            };
+            if let (List::Playlist(key), Some(snapshot)) = (list, snapshot) {
+                tx.prepare_cached(
+                    "UPDATE sync_cursor SET snapshot = ?2 WHERE list_id = ?1                      AND snapshot IS (SELECT snapshot FROM playlist WHERE key = ?1)",
+                )?
+                .execute((key, &*snapshot))?;
+                tx.prepare_cached(
+                    "UPDATE playlist SET snapshot = ?2, tracks = max(tracks + ?3, 0) WHERE key = ?1",
+                )?
+                .execute((key, &*snapshot, changed))?;
+            }
+            tx.commit()
+        })
+        .await
+    }
+
     /// When a list was last synced, if ever.
     pub async fn cursor(&self, list: List) -> Result<Option<Cursor>, Error> {
         self.call(move |conn| {

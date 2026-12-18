@@ -24,6 +24,7 @@ pub enum Lane {
 pub enum Method {
     Put,
     Post,
+    Delete,
 }
 
 /// A request that changes something: its method, JSON body and a number that tells it

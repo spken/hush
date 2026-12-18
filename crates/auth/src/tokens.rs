@@ -13,12 +13,13 @@ use crate::{
 };
 
 const REDIRECT_URL: &str = "http://127.0.0.1:8898/callback";
-const SCOPES: [&str; 9] = [
+const SCOPES: [&str; 10] = [
     "user-library-read",
     "user-library-modify",
     "playlist-read-private",
     "playlist-read-collaborative",
     "playlist-modify-private",
+    "playlist-modify-public",
     "user-read-playback-state",
     "user-modify-playback-state",
     "user-read-recently-played",
@@ -59,6 +60,12 @@ impl TokenProvider {
             Some(refresh) => match refresh_request(&client, &http, &refresh).await {
                 Err(RequestTokenError::ServerResponse(error)) => {
                     tracing::warn!(%error, "stored refresh token rejected, logging in again");
+                    None
+                }
+                Ok(response) if !grants_all(&response) => {
+                    tracing::info!(
+                        "stored sign-in lacks a permission Hush needs, logging in again"
+                    );
                     None
                 }
                 response => Some(accept(response?, Some(refresh)).await?),
@@ -104,6 +111,14 @@ impl TokenProvider {
         tracing::info!("access token refreshed");
         Ok(())
     }
+}
+
+/// Whether `response` grants every scope Hush asks for; Spotify may leave the scopes out,
+/// which means they did not change.
+fn grants_all(response: &BasicTokenResponse) -> bool {
+    response.scopes().is_none_or(|granted| {
+        (SCOPES.iter()).all(|&scope| granted.iter().any(|granted| **granted == scope))
+    })
 }
 
 async fn refresh_request(

@@ -1,20 +1,26 @@
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { TrackRow } from "../library.slint";
+import { Library, TrackRow } from "../library.slint";
 import { Queue } from "../queue.slint";
 import { Artwork } from "artwork.slint";
 import { Icon, Icons } from "icon.slint";
+import { ListEntry } from "list-entry.slint";
 import { MenuItem, MenuCard } from "menu.slint";
 
 // A track in a list: art or its number, title over artists, and length. It lights up
 // under the pointer, where a play button takes the place of its art or number. It plays
-// from that button or on a double click, a right click offers to play or queue it, and
-// its artists open the first artist.
+// from that button or on a double click, a right click offers to play or queue it, add it
+// to a playlist or remove it from the list it is in, and its artists open the first
+// artist.
 export component SongRow inherits Rectangle {
     in property <TrackRow> track;
     // Shown in place of the art when above 0.
     in property <int> number;
     // Whether it plays and offers its menu; off where a row only shows a track.
     in property <bool> playable: true;
+    // The list the menu offers to remove it from: 0 for Liked Songs, a playlist's key, or
+    // -1 for none.
+    in property <int> list-key: -1;
     callback play();
     callback open-artist(int);
 
@@ -143,10 +149,15 @@ export component SongRow inherits Rectangle {
     }
 
     menu := PopupWindow {
+        property <bool> removable: Library.can-edit && root.list-key >= 0;
+        // Not offered from Liked Songs itself, where the song already is.
+        property <bool> likable: Library.can-edit && root.list-key != 0;
+        property <bool> pickable: Library.can-edit && Library.editable.length > 0;
+
         x: root.menu-x;
         y: root.menu-y;
         width: Theme.menu-width;
-        height: 2 * Theme.menu-row + 2 * Theme.space-2;
+        height: (2 + (self.likable ? 1 : 0) + (self.pickable ? 1 : 0) + (self.removable ? 1 : 0)) * Theme.menu-row + 2 * Theme.space-2;
 
         MenuCard {
             MenuItem {
@@ -162,6 +173,71 @@ export component SongRow inherits Rectangle {
                 clicked => {
                     Queue.add(root.track.key);
                     menu.close();
+                }
+            }
+
+            if menu.likable: MenuItem {
+                text: "Add to Liked Songs";
+                clicked => {
+                    Library.edit(0, root.track.key, true);
+                    menu.close();
+                }
+            }
+
+            if menu.pickable: MenuItem {
+                text: "Add to Playlist…";
+                clicked => {
+                    menu.close();
+                    picker.show();
+                }
+            }
+
+            if menu.removable: MenuItem {
+                text: root.list-key == 0 ? "Remove from Liked Songs" : "Remove from This Playlist";
+                clicked => {
+                    Library.edit(root.list-key, root.track.key, false);
+                    menu.close();
+                }
+            }
+        }
+    }
+
+    picker := PopupWindow {
+        property <length> list-height: min(Library.editable.length * Theme.row-height, Theme.picker-list-max);
+
+        x: root.menu-x;
+        y: root.menu-y;
+        width: Theme.picker-width;
+        height: Theme.menu-row + self.list-height + 2 * Theme.space-2;
+        // Clicks inside scroll the list; a choice closes it.
+        close-policy: close-on-click-outside;
+
+        MenuCard {
+            HorizontalLayout {
+                height: Theme.menu-row;
+                padding-left: Theme.space-3;
+
+                Text {
+                    text: "Add to Playlist";
+                    vertical-alignment: center;
+                    font-size: Theme.text-caption;
+                    font-weight: Theme.weight-semibold;
+                    letter-spacing: Theme.tracking-label;
+                    color: Theme.text-secondary;
+                }
+            }
+
+            ListView {
+                height: picker.list-height;
+
+                for playlist in Library.editable: ListEntry {
+                    title: playlist.name;
+                    detail: playlist.detail;
+                    art: playlist.art;
+                    clicked => {
+                        Library.edit(playlist.key, root.track.key, true);
+                        picker.close();
+                    }
                 }
             }
         }

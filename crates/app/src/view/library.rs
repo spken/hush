@@ -48,6 +48,17 @@ impl View {
         });
     }
 
+    /// Shows the playlists songs can be added to, or with `None` that no list can change.
+    pub(crate) fn editable(&self, keys: Option<Vec<u32>>) {
+        self.update(move |window| {
+            let library = window.global::<Library>();
+            library.set_can_edit(keys.is_some());
+            with_list(&library.get_editable(), |list| {
+                list.set_keys(keys.unwrap_or_default());
+            });
+        });
+    }
+
     /// Shows the playlists played last, most recent first.
     pub(crate) fn recent(&self, keys: Vec<u32>) {
         self.update(move |window| {
@@ -67,12 +78,20 @@ impl View {
     }
 
     /// Shows `open` beside the list of lists: its header and its tracks' keys in `order`,
-    /// which `loading` says may still be on their way.
-    pub(crate) fn open(&self, open: Open, keys: Vec<u32>, order: TrackOrder, loading: Loading) {
+    /// which `loading` says may still be on their way, and whether its songs can be removed.
+    pub(crate) fn open(
+        &self,
+        open: Open,
+        keys: Vec<u32>,
+        order: TrackOrder,
+        loading: Loading,
+        editable: bool,
+    ) {
         let order = index(&TRACK_ORDERS, order);
         self.update(move |window| {
             let library = window.global::<Library>();
             library.set_track_order(order);
+            library.set_open_editable(editable);
             let entries = u32::try_from(keys.len()).unwrap_or(u32::MAX);
             let mut art = SharedString::default();
             let (key, title, detail, empty) = match open {
@@ -185,6 +204,7 @@ impl View {
             for model in [
                 window.global::<Library>().get_playlists(),
                 window.global::<Library>().get_recent(),
+                window.global::<Library>().get_editable(),
                 window.global::<ui::SearchView>().get_playlists(),
             ] {
                 with_list(&model, |list| list.fill(rows.iter().cloned()));
@@ -265,6 +285,10 @@ pub(super) fn bind(window: &MainWindow, controller: &controller::Handle) {
         controller,
         Entity::Playlist,
     ))));
+    library.set_editable(ModelRc::from(KeyListModel::new(super::load(
+        controller,
+        Entity::Playlist,
+    ))));
     library.set_orders(names(&ORDERS));
     library.set_track_orders(names(&TRACK_ORDERS));
     let open = controller.clone();
@@ -285,6 +309,16 @@ pub(super) fn bind(window: &MainWindow, controller: &controller::Handle) {
     library.on_pin(move |key, pinned| {
         if let Ok(key) = u32::try_from(key) {
             pin.send(Command::PinPlaylist { key, pinned });
+        }
+    });
+    let edit = controller.clone();
+    library.on_edit(move |list_key, track, add| {
+        if let Ok(track) = u32::try_from(track) {
+            edit.send(Command::EditList {
+                list: list(list_key),
+                track,
+                add,
+            });
         }
     });
     library.on_play(super::play(controller, list));

@@ -86,6 +86,13 @@ pub struct Playlist {
     pub images: Option<Vec<Image>>,
 }
 
+/// The answer to a playlist edit: the playlist's version after it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Snapshot {
+    pub snapshot_id: Option<Box<str>>,
+}
+
 /// An artist: where another object mentions it, or from `/artists/{id}`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]

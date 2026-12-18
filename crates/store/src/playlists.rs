@@ -22,8 +22,13 @@ impl Store {
     }
 
     /// The keys of the user's playlists and how many of them are pinned: the pinned ones
-    /// come first, pinned last first, then the rest in `order`.
-    pub async fn playlist_keys(&self, order: PlaylistOrder) -> Result<(Vec<u32>, u32), Error> {
+    /// come first, pinned last first, then the rest in `order`. With `editor`, only the
+    /// playlists that user owns or that are collaborative.
+    pub async fn playlist_keys(
+        &self,
+        order: PlaylistOrder,
+        editor: Option<Box<str>>,
+    ) -> Result<(Vec<u32>, u32), Error> {
         let order = match order {
             PlaylistOrder::Modified => "p.modified_at DESC NULLS LAST,",
             PlaylistOrder::Played => "p.played_at DESC,",
@@ -32,13 +37,13 @@ impl Store {
             PlaylistOrder::Custom => "",
         };
         let sql = format!(
-            "SELECT l.entity_key, pin.seq IS NOT NULL FROM list_item l              JOIN playlist p ON p.key = l.entity_key              LEFT JOIN pinned pin ON pin.key = l.entity_key              WHERE l.list_id = ?1 ORDER BY pin.seq DESC NULLS LAST, {order} l.pos"
+            "SELECT l.entity_key, pin.seq IS NOT NULL FROM list_item l              JOIN playlist p ON p.key = l.entity_key              LEFT JOIN pinned pin ON pin.key = l.entity_key              WHERE l.list_id = ?1 AND (?2 IS NULL OR p.owner_id = ?2 OR p.collaborative)              ORDER BY pin.seq DESC NULLS LAST, {order} l.pos"
         );
         self.call(move |conn| {
             let mut pinned = 0;
             let keys = conn
                 .prepare_cached(&sql)?
-                .query_map([list_id(List::Playlists)], |row| {
+                .query_map((list_id(List::Playlists), editor.as_deref()), |row| {
                     Ok((row.get(0)?, row.get::<_, bool>(1)?))
                 })?
                 .map(|row| {

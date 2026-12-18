@@ -74,6 +74,7 @@ async fn send(ctx: &Ctx, job: &Job, sent: &mut u32) -> Outcome {
                 let request = match write.method {
                     Method::Put => ctx.http.put(&url),
                     Method::Post => ctx.http.post(&url),
+                    Method::Delete => ctx.http.delete(&url),
                 };
                 match &write.body {
                     Some(body) => request

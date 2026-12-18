@@ -98,6 +98,10 @@ impl Controller {
             | List::ArtistTop(_)
             | List::ArtistAlbums(_) => {}
         }
+        // Its song count, as its row shows it, may have changed with its songs.
+        if let List::Playlist(key) = list {
+            self.rows(Entity::Playlist, vec![key]);
+        }
         // A playlist's header comes from the playlist list.
         let header_changed = list == List::Playlists && matches!(self.open, List::Playlist(_));
         if list == self.open || header_changed {
@@ -114,9 +118,19 @@ impl Controller {
         Ok(())
     }
 
-    async fn show_playlists(&self) -> Result<(), store::Error> {
-        let (keys, pinned) = self.store.playlist_keys(self.sorting.playlists).await?;
-        self.view.playlists(keys, pinned, self.sorting.playlists);
+    /// Shows the user's playlists, and which of them songs can be added to.
+    pub(super) async fn show_playlists(&mut self) -> Result<(), store::Error> {
+        let order = self.sorting.playlists;
+        let (keys, pinned) = self.store.playlist_keys(order, None).await?;
+        self.editable = match &self.library {
+            Some(library) => {
+                let editor = Some(library.user_id.clone());
+                Some(self.store.playlist_keys(order, editor).await?.0)
+            }
+            None => None,
+        };
+        self.view.playlists(keys, pinned, order);
+        self.view.editable(self.editable.clone());
         Ok(())
     }
 
@@ -138,7 +152,7 @@ impl Controller {
     }
 
     /// Pins the playlist with key `key` above the others, or with `false` unpins it.
-    pub(super) async fn pin(&self, key: u32, pinned: bool) -> Result<(), store::Error> {
+    pub(super) async fn pin(&mut self, key: u32, pinned: bool) -> Result<(), store::Error> {
         self.store.pin(key, pinned).await?;
         self.show_playlists().await
     }
@@ -170,8 +184,22 @@ impl Controller {
             .store
             .track_keys(self.open, self.sorting.tracks)
             .await?;
-        self.view
-            .open(open, keys, self.sorting.tracks, self.loading(self.open));
+        let editable = match self.open {
+            List::LikedSongs => self.library.is_some(),
+            List::Playlist(key) => (self.editable.as_ref()).is_some_and(|keys| keys.contains(&key)),
+            List::SavedAlbums
+            | List::Playlists
+            | List::Album(_)
+            | List::ArtistTop(_)
+            | List::ArtistAlbums(_) => false,
+        };
+        self.view.open(
+            open,
+            keys,
+            self.sorting.tracks,
+            self.loading(self.open),
+            editable,
+        );
         Ok(())
     }
 
